@@ -10,6 +10,7 @@ use crate::{AppState, auth, models::*};
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/", get(list_repos).post(create_repo))
+        .route("/:owner", get(get_owner_page))
         .route("/:owner/:name", get(get_repo).delete(delete_repo))
 }
 
@@ -190,6 +191,80 @@ async fn get_repo(
         }
         Err(_) => (StatusCode::NOT_FOUND, Json(ApiResponse::error("Repository not found"))),
     }
+}
+
+async fn get_owner_page(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(owner): Path<String>,
+) -> (StatusCode, Json<ApiResponse<OwnerPageData>>) {
+    let claims = auth::extract_token_from_header(&headers)
+        .and_then(|t| auth::verify_token(&state.jwt_secret, &t).ok());
+
+    let db = state.db.lock().await;
+
+    let user = match db.query_row(
+        "SELECT id, username, email, is_admin, is_active, created_at FROM users WHERE username = ?1",
+        rusqlite::params![owner],
+        |row| {
+            Ok(PublicUser {
+                id: row.get(0)?,
+                username: row.get(1)?,
+                is_admin: row.get(3)?,
+                is_active: row.get(4)?,
+                created_at: row.get(5)?,
+            })
+        },
+    ) {
+        Ok(user) => user,
+        Err(_) => return (StatusCode::NOT_FOUND, Json(ApiResponse::error("User not found"))),
+    };
+
+    let can_view_private = claims
+        .as_ref()
+        .map(|c| c.sub == user.id || c.is_admin)
+        .unwrap_or(false);
+
+    let query = if can_view_private {
+        "SELECT r.id, r.name, r.description, r.owner_id, u.username, r.is_private, r.created_at, r.updated_at \
+         FROM repositories r JOIN users u ON r.owner_id = u.id \
+         WHERE u.username = ?1 \
+         ORDER BY r.updated_at DESC"
+    } else {
+        "SELECT r.id, r.name, r.description, r.owner_id, u.username, r.is_private, r.created_at, r.updated_at \
+         FROM repositories r JOIN users u ON r.owner_id = u.id \
+         WHERE u.username = ?1 AND r.is_private = 0 \
+         ORDER BY r.updated_at DESC"
+    };
+
+    let mut stmt = match db.prepare(query) {
+        Ok(stmt) => stmt,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error(&format!("Database error: {}", e)))),
+    };
+
+    let repositories: Vec<Repository> = match stmt.query_map(rusqlite::params![owner], |row| {
+        Ok(Repository {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            description: row.get(2)?,
+            owner_id: row.get(3)?,
+            owner_name: row.get(4)?,
+            is_private: row.get(5)?,
+            created_at: row.get(6)?,
+            updated_at: row.get(7)?,
+        })
+    }) {
+        Ok(rows) => rows.filter_map(|row| row.ok()).collect(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error(&format!("Database error: {}", e)))),
+    };
+
+    (
+        StatusCode::OK,
+        Json(ApiResponse::ok(OwnerPageData {
+            user,
+            repositories,
+        })),
+    )
 }
 
 async fn delete_repo(

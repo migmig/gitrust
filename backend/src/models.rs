@@ -11,6 +11,15 @@ pub struct User {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+pub struct PublicUser {
+    pub id: String,
+    pub username: String,
+    pub is_admin: bool,
+    pub is_active: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Repository {
     pub id: String,
     pub name: String,
@@ -20,6 +29,12 @@ pub struct Repository {
     pub is_private: bool,
     pub created_at: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct OwnerPageData {
+    pub user: PublicUser,
+    pub repositories: Vec<Repository>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

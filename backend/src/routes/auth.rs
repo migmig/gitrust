@@ -18,8 +18,14 @@ async fn register(
     State(state): State<Arc<AppState>>,
     Json(body): Json<RegisterRequest>,
 ) -> (StatusCode, Json<ApiResponse<AuthResponse>>) {
+    let normalized_username = body.username.trim().to_lowercase();
+    let reserved_usernames = ["login", "new", "admin", "api", "assets", "favicon.svg", "icons.svg"];
+
     if body.username.len() < 2 || body.username.len() > 40 {
         return (StatusCode::BAD_REQUEST, Json(ApiResponse::error("Username must be 2-40 characters")));
+    }
+    if reserved_usernames.contains(&normalized_username.as_str()) {
+        return (StatusCode::BAD_REQUEST, Json(ApiResponse::error("This username is reserved")));
     }
     if body.password.len() < 4 {
         return (StatusCode::BAD_REQUEST, Json(ApiResponse::error("Password must be at least 4 characters")));
