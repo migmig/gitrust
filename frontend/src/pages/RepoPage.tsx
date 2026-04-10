@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
-import { api, Repository, CommitInfo, TreeEntry, FileContent, BranchInfo, User } from '../api/client';
+import { useEffect, useRef, useState } from 'react';
+import { useParams, Link, useNavigate } from 'react-router-dom';
+import { api, Repository, CommitInfo, TreeEntry, FileContent, BranchInfo, User, CommitDetail } from '../api/client';
 
 interface Props {
   user: User | null;
@@ -11,20 +11,58 @@ type Tab = 'code' | 'commits';
 export default function RepoPage({ user }: Props) {
   const { owner, name, '*': wildcard } = useParams();
   const navigate = useNavigate();
-  const location = useLocation();
-
   const [repo, setRepo] = useState<Repository | null>(null);
   const [tab, setTab] = useState<Tab>('code');
   const [branches, setBranches] = useState<BranchInfo[]>([]);
   const [currentBranch, setCurrentBranch] = useState('main');
   const [tree, setTree] = useState<TreeEntry[]>([]);
   const [commits, setCommits] = useState<CommitInfo[]>([]);
+  // Commit detail loading/state
+  const [selectedCommitId, setSelectedCommitId] = useState<string | null>(null);
+  const [commitDetail, setCommitDetail] = useState<CommitDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [fileContent, setFileContent] = useState<FileContent | null>(null);
   const [currentPath, setCurrentPath] = useState('');
   const [viewingFile, setViewingFile] = useState(false);
   const [loading, setLoading] = useState(true);
   const [commitPage, setCommitPage] = useState(1);
   const [error, setError] = useState('');
+  // Copy-to-clipboard state for the clone URL
+  const [copied, setCopied] = useState(false);
+  // Local inline error for copy failures
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const detailRequestIdRef = useRef(0);
+
+  // Derive clone URL based on current origin and route params
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const cloneUrlHttps = repo ? `${origin}/${repo.owner_name}/${repo.name}.git` : '';
+
+  // Copy helper
+  const copyCloneUrl = async () => {
+    const url = cloneUrlHttps;
+    if (!url) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+        setCopyError(null);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+      setCopyError(null);
+    } catch (err) {
+      // Show a lightweight inline error instead of filtering through global error state
+      setCopyError('Failed to copy to clipboard');
+      setTimeout(() => setCopyError(null), 2000);
+    }
+  };
 
   useEffect(() => {
     if (!owner || !name) return;
@@ -58,11 +96,26 @@ export default function RepoPage({ user }: Props) {
   useEffect(() => {
     if (!owner || !name || !repo) return;
     if (tab === 'code') {
+      setSelectedCommitId(null);
+      setCommitDetail(null);
+      setDetailError(null);
+      setDetailLoading(false);
       loadTree(currentPath);
     } else {
+      setSelectedCommitId(null);
+      setCommitDetail(null);
+      setDetailError(null);
+      setDetailLoading(false);
       loadCommits();
     }
   }, [tab, currentBranch, repo]);
+
+  useEffect(() => {
+    setSelectedCommitId(null);
+    setCommitDetail(null);
+    setDetailError(null);
+    setDetailLoading(false);
+  }, [owner, name]);
 
   const loadTree = async (path: string) => {
     if (!owner || !name) return;
@@ -87,6 +140,10 @@ export default function RepoPage({ user }: Props) {
 
   const loadCommits = async (page = 1) => {
     if (!owner || !name) return;
+    setSelectedCommitId(null);
+    setCommitDetail(null);
+    setDetailError(null);
+    setDetailLoading(false);
     const res = await api.listCommits(owner, name, currentBranch, page);
     if (res.success && res.data) {
       setCommits(res.data);
@@ -101,6 +158,39 @@ export default function RepoPage({ user }: Props) {
     } else {
       loadFile(newPath);
     }
+  };
+
+  const loadCommitDetails = async (oid: string) => {
+    // Fetch detailed commit info from backend; this relies on new API contract
+    const requestId = ++detailRequestIdRef.current;
+    setDetailLoading(true);
+    setDetailError(null);
+    try {
+      const res = await api.getCommitDetails(owner!, name!, oid);
+      if (requestId !== detailRequestIdRef.current) return;
+      if (res.success && res.data) {
+        setCommitDetail(res.data);
+      } else {
+        setDetailError(res.message || 'No details available for this commit');
+        setCommitDetail(null);
+      }
+    } catch (e) {
+      if (requestId !== detailRequestIdRef.current) return;
+      setDetailError('Failed to load commit details');
+      setCommitDetail(null);
+    } finally {
+      if (requestId !== detailRequestIdRef.current) return;
+      setDetailLoading(false);
+    }
+  };
+
+  const onSelectCommit = (commit: CommitInfo) => {
+    // Avoid reloading if same commit selected
+    if (selectedCommitId === commit.id) return;
+    setSelectedCommitId(commit.id);
+    // Clear previous details and load new
+    setCommitDetail(null);
+    loadCommitDetails(commit.id);
   };
 
   const handleDelete = async () => {
@@ -136,19 +226,32 @@ export default function RepoPage({ user }: Props) {
     <div className="container" style={{ paddingTop: 24 }}>
       {/* Repo header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <h1 style={{ fontSize: 20, fontWeight: 400 }}>
-            <Link to={`/${repo.owner_name}`} style={{ color: 'var(--accent)' }}>{repo.owner_name}</Link>
-            <span style={{ color: 'var(--text-muted)', margin: '0 4px' }}>/</span>
-            <Link to={`/${repo.owner_name}/${repo.name}`} style={{ color: 'var(--accent)', fontWeight: 700 }}>{repo.name}</Link>
-          </h1>
-          {repo.is_private && <span className="badge badge-private">Private</span>}
+        {/* Left: title + meta */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <h1 style={{ fontSize: 20, fontWeight: 400 }}>
+              <Link to={`/${repo.owner_name}`} style={{ color: 'var(--accent)' }}>{repo.owner_name}</Link>
+              <span style={{ color: 'var(--text-muted)', margin: '0 4px' }}>/</span>
+              <Link to={`/${repo.owner_name}/${repo.name}`} style={{ color: 'var(--accent)', fontWeight: 700 }}>{repo.name}</Link>
+            </h1>
+            {repo.is_private && <span className="badge badge-private">Private</span>}
+          </div>
+
+          {/* Inline Clone URL - visible without scrolling */}
+          {repo && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Clone URL</span>
+              <input readOnly value={cloneUrlHttps} style={{ width: 420, maxWidth: '60vw', padding: '6px 10px', borderRadius: 'var(--radius)', border: '1px solid var(--border)', background: 'var(--bg-primary)', color: 'var(--text-primary)' }} />
+              <button className="btn btn-sm" onClick={copyCloneUrl} title="Copy clone URL">{copied ? 'Copied' : 'Copy'}</button>
+              {copyError && <span style={{ color: 'var(--red)', fontSize: 12, marginLeft: 6 }}>{copyError}</span>}
+            </div>
+          )}
+          {repo.description && <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginTop: 8 }}>{repo.description}</p>}
         </div>
         {isOwner && (
           <button className="btn btn-danger btn-sm" onClick={handleDelete}>Delete</button>
         )}
       </div>
-      {repo.description && <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 16 }}>{repo.description}</p>}
 
       {/* Tabs */}
       <div className="tabs">
@@ -266,6 +369,7 @@ export default function RepoPage({ user }: Props) {
       )}
 
       {tab === 'commits' && (
+        <>
         <div className="card">
           {commits.length === 0 ? (
             <div className="empty-state"><p>No commits yet</p></div>
@@ -273,7 +377,12 @@ export default function RepoPage({ user }: Props) {
             <>
               <ul className="commit-list">
                 {commits.map((commit) => (
-                  <li key={commit.id} className="commit-item">
+                  <li
+                    key={commit.id}
+                    className={`commit-item${selectedCommitId === commit.id ? ' selected' : ''}`}
+                    onClick={() => onSelectCommit(commit)}
+                    style={{ cursor: 'pointer', background: selectedCommitId === commit.id ? 'var(--bg-tertiary)' : undefined, borderRadius: 6 }}
+                  >
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="commit-message">{commit.message}</div>
                       <div className="commit-meta">
@@ -295,6 +404,65 @@ export default function RepoPage({ user }: Props) {
             </>
           )}
         </div>
+
+      {/* Commit detail panel */}
+      <div style={{ marginTop: 12 }}>
+        {detailLoading && (
+          <div className="card" style={{ padding: 12 }}>
+            <span>Loading commit details...</span>
+          </div>
+        )}
+        {commitDetail && !detailLoading && (
+          <div className="card" style={{ padding: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <strong>Commit {commitDetail.short_id}</strong>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{commitDetail.author_name} &lt;{commitDetail.author_email}&gt; • {formatDate(commitDetail.date)}</span>
+              </div>
+            </div>
+            <div style={{ marginBottom: 8 }}>{commitDetail.message}</div>
+            <div style={{ fontWeight: 600, marginTop: 8, marginBottom: 6 }}>Changed files</div>
+            <div>
+              {commitDetail.changes && commitDetail.changes.length > 0 ? (
+                commitDetail.changes.map((chg) => (
+                  <div key={chg.path} style={{ marginBottom: 14 }}>
+                    <div style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--text-muted)' }}>
+                      {chg.status}  {chg.path}
+                      {chg.previous_path && chg.previous_path !== chg.path && ` (from ${chg.previous_path})`}
+                    </div>
+                    {chg.is_binary ? (
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Binary file (not displayed)</div>
+                    ) : chg.content !== undefined || chg.previous_content !== undefined ? (
+                      <div style={{ display: 'grid', gap: 8, marginTop: 6 }}>
+                        {chg.previous_content !== undefined && (
+                          <div>
+                            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 }}>Before</div>
+                            <pre style={{ background: 'var(--bg-secondary)', padding: '8px', borderRadius: 6, border: '1px solid var(--border)', overflowX: 'auto' }}><code>{chg.previous_content || ''}</code></pre>
+                          </div>
+                        )}
+                        {chg.content !== undefined && (
+                          <div>
+                            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 }}>After</div>
+                            <pre style={{ background: 'var(--bg-secondary)', padding: '8px', borderRadius: 6, border: '1px solid var(--border)', overflowX: 'auto' }}><code>{chg.content || ''}</code></pre>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>No textual content available</div>
+                    )}
+                  </div>
+                ))
+              ) : (
+                <div style={{ color: 'var(--text-muted)' }}>No changed files data available.</div>
+              )}
+            </div>
+          </div>
+        )}
+        {detailError && !detailLoading && (
+          <div className="card" style={{ padding: 12, color: 'var(--text-muted)' }}>{detailError}</div>
+        )}
+      </div>
+      </>
       )}
     </div>
   );

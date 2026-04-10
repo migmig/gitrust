@@ -69,6 +69,10 @@ export const api = {
   getCommit: (owner: string, name: string, oid: string) =>
     request<CommitInfo>(`/git/${owner}/${name}/commits/${oid}`),
 
+  // New: fetch detailed information about a specific commit, including changed files
+  getCommitDetails: (owner: string, name: string, oid: string) =>
+    request<CommitDetail>(`/git/${owner}/${name}/commits/${oid}/details`),
+
   listTree: (owner: string, name: string, path?: string, branch?: string) =>
     request<TreeEntry[]>(`/git/${owner}/${name}/tree${path ? '/' + path : ''}?branch=${branch || 'main'}`),
 
@@ -122,6 +126,27 @@ export interface CommitInfo {
   author_email: string;
   timestamp: number;
   date: string;
+}
+
+// Detailed information for a commit, including changed files
+export interface CommitDetail {
+  id: string;
+  short_id: string;
+  message: string;
+  author_name: string;
+  author_email: string;
+  timestamp: number;
+  date: string;
+  changes: Array<{
+    path: string;
+    previous_path?: string | null;
+    status: string;
+    is_binary?: boolean;
+    content?: string;
+    previous_content?: string;
+    size?: number;
+    previous_size?: number;
+  }>;
 }
 
 export interface TreeEntry {
