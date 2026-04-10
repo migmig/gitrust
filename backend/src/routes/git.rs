@@ -11,6 +11,7 @@ pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/:owner/:name/commits", get(list_commits))
         .route("/:owner/:name/commits/:oid", get(get_commit))
+        .route("/:owner/:name/commits/:oid/details", get(get_commit_details))
         .route("/:owner/:name/tree", get(list_tree))
         .route("/:owner/:name/tree/*path", get(list_tree_path))
         .route("/:owner/:name/blob/*path", get(get_blob))
@@ -166,6 +167,144 @@ async fn get_commit(
     };
 
     (StatusCode::OK, Json(ApiResponse::ok(info)))
+}
+
+async fn get_commit_details(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((owner, name, oid)): Path<(String, String, String)>,
+) -> (StatusCode, Json<ApiResponse<CommitDetail>>) {
+    let claims = auth::extract_token_from_header(&headers)
+        .and_then(|t| auth::verify_token(&state.jwt_secret, &t).ok());
+
+    {
+        let db = state.db.lock().await;
+        if let Err((status, resp)) = check_repo_access(&state, &db, &owner, &name, &claims) {
+            return (status, Json(ApiResponse::error(resp.0.message.as_deref().unwrap_or("Error"))));
+        }
+    }
+
+    let repo = match open_repo(&state, &owner, &name) {
+        Ok(r) => r,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error(&e))),
+    };
+
+    let oid = match git2::Oid::from_str(&oid) {
+        Ok(o) => o,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(ApiResponse::error("Invalid commit ID"))),
+    };
+
+    let commit = match repo.find_commit(oid) {
+        Ok(c) => c,
+        Err(_) => return (StatusCode::NOT_FOUND, Json(ApiResponse::error("Commit not found"))),
+    };
+
+    let time = commit.time();
+    let datetime = chrono::DateTime::from_timestamp(time.seconds(), 0).unwrap_or_default();
+    let author = commit.author();
+    let author_name = author.name().unwrap_or("Unknown").to_string();
+    let author_email = author.email().unwrap_or("").to_string();
+    let message = commit.message().unwrap_or("").to_string();
+
+    let tree = match commit.tree() {
+        Ok(tree) => tree,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error(&format!("Failed to load commit tree: {}", e)))),
+    };
+
+    let parent_tree = commit.parent(0).ok().and_then(|parent| parent.tree().ok());
+    let diff = match repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), None) {
+        Ok(diff) => diff,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error(&format!("Failed to diff commit: {}", e)))),
+    };
+
+    let mut changes = Vec::new();
+
+    for delta in diff.deltas() {
+        let previous_path = delta.old_file().path().map(|path| path.to_string_lossy().to_string());
+        let path = delta
+            .new_file()
+            .path()
+            .or_else(|| delta.old_file().path())
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default();
+
+        let status = match delta.status() {
+            git2::Delta::Added => "added",
+            git2::Delta::Deleted => "deleted",
+            git2::Delta::Modified => "modified",
+            git2::Delta::Renamed => "renamed",
+            git2::Delta::Copied => "copied",
+            git2::Delta::Typechange => "typechange",
+            git2::Delta::Untracked => "untracked",
+            git2::Delta::Unreadable => "unreadable",
+            git2::Delta::Ignored => "ignored",
+            git2::Delta::Conflicted => "conflicted",
+            _ => "unknown",
+        }
+        .to_string();
+
+        let old_blob = previous_path
+            .as_deref()
+            .and_then(|blob_path| read_blob_at_path(&repo, parent_tree.as_ref(), blob_path));
+        let new_blob = if path.is_empty() {
+            None
+        } else {
+            read_blob_at_path(&repo, Some(&tree), &path)
+        };
+
+        changes.push(CommitFileChange {
+            path,
+            previous_path,
+            status,
+            content: new_blob.as_ref().and_then(|blob| if blob.is_binary { None } else { Some(blob.content.clone()) }),
+            previous_content: old_blob.as_ref().and_then(|blob| if blob.is_binary { None } else { Some(blob.content.clone()) }),
+            size: new_blob.as_ref().map(|blob| blob.size),
+            previous_size: old_blob.as_ref().map(|blob| blob.size),
+            is_binary: old_blob.as_ref().map(|blob| blob.is_binary).unwrap_or(false)
+                || new_blob.as_ref().map(|blob| blob.is_binary).unwrap_or(false),
+        });
+    }
+
+    let detail = CommitDetail {
+        id: oid.to_string(),
+        short_id: oid.to_string()[..7].to_string(),
+        message,
+        author_name,
+        author_email,
+        timestamp: time.seconds(),
+        date: datetime.format("%Y-%m-%d %H:%M:%S").to_string(),
+        changes,
+    };
+
+    (StatusCode::OK, Json(ApiResponse::ok(detail)))
+}
+
+struct BlobSnapshot {
+    content: String,
+    size: u64,
+    is_binary: bool,
+}
+
+fn read_blob_at_path(
+    repo: &git2::Repository,
+    tree: Option<&git2::Tree<'_>>,
+    path: &str,
+) -> Option<BlobSnapshot> {
+    let tree = tree?;
+    let entry = tree.get_path(std::path::Path::new(path)).ok()?;
+    let object = entry.to_object(repo).ok()?;
+    let blob = object.as_blob()?;
+    let is_binary = blob.is_binary();
+
+    Some(BlobSnapshot {
+        content: if is_binary {
+            String::new()
+        } else {
+            String::from_utf8_lossy(blob.content()).to_string()
+        },
+        size: blob.size() as u64,
+        is_binary,
+    })
 }
 
 async fn list_tree(

@@ -34,6 +34,30 @@ pub struct CommitInfo {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+pub struct CommitFileChange {
+    pub path: String,
+    pub previous_path: Option<String>,
+    pub status: String,
+    pub content: Option<String>,
+    pub previous_content: Option<String>,
+    pub size: Option<u64>,
+    pub previous_size: Option<u64>,
+    pub is_binary: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CommitDetail {
+    pub id: String,
+    pub short_id: String,
+    pub message: String,
+    pub author_name: String,
+    pub author_email: String,
+    pub timestamp: i64,
+    pub date: String,
+    pub changes: Vec<CommitFileChange>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub struct TreeEntry {
     pub name: String,
     pub entry_type: String, // "blob" or "tree"
