@@ -29,6 +29,8 @@ pub struct CommitInfo {
     pub message: String,
     pub author_name: String,
     pub author_email: String,
+    pub committer_name: String,
+    pub committer_email: String,
     pub timestamp: i64,
     pub date: String,
 }
@@ -52,6 +54,8 @@ pub struct CommitDetail {
     pub message: String,
     pub author_name: String,
     pub author_email: String,
+    pub committer_name: String,
+    pub committer_email: String,
     pub timestamp: i64,
     pub date: String,
     pub changes: Vec<CommitFileChange>,

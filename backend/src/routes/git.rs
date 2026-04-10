@@ -104,8 +104,11 @@ async fn list_commits(
             let datetime = chrono::DateTime::from_timestamp(time.seconds(), 0)
                 .unwrap_or_default();
             let author = commit.author();
+            let committer = commit.committer();
             let author_name = author.name().unwrap_or("Unknown").to_string();
             let author_email = author.email().unwrap_or("").to_string();
+            let committer_name = committer.name().unwrap_or("Unknown").to_string();
+            let committer_email = committer.email().unwrap_or("").to_string();
             let message = commit.message().unwrap_or("").to_string();
 
             Some(CommitInfo {
@@ -114,6 +117,8 @@ async fn list_commits(
                 message,
                 author_name,
                 author_email,
+                committer_name,
+                committer_email,
                 timestamp: time.seconds(),
                 date: datetime.format("%Y-%m-%d %H:%M:%S").to_string(),
             })
@@ -155,6 +160,7 @@ async fn get_commit(
 
     let time = commit.time();
     let datetime = chrono::DateTime::from_timestamp(time.seconds(), 0).unwrap_or_default();
+    let committer = commit.committer();
 
     let info = CommitInfo {
         id: oid.to_string(),
@@ -162,6 +168,8 @@ async fn get_commit(
         message: commit.message().unwrap_or("").to_string(),
         author_name: commit.author().name().unwrap_or("Unknown").to_string(),
         author_email: commit.author().email().unwrap_or("").to_string(),
+        committer_name: committer.name().unwrap_or("Unknown").to_string(),
+        committer_email: committer.email().unwrap_or("").to_string(),
         timestamp: time.seconds(),
         date: datetime.format("%Y-%m-%d %H:%M:%S").to_string(),
     };
@@ -202,8 +210,11 @@ async fn get_commit_details(
     let time = commit.time();
     let datetime = chrono::DateTime::from_timestamp(time.seconds(), 0).unwrap_or_default();
     let author = commit.author();
+    let committer = commit.committer();
     let author_name = author.name().unwrap_or("Unknown").to_string();
     let author_email = author.email().unwrap_or("").to_string();
+    let committer_name = committer.name().unwrap_or("Unknown").to_string();
+    let committer_email = committer.email().unwrap_or("").to_string();
     let message = commit.message().unwrap_or("").to_string();
 
     let tree = match commit.tree() {
@@ -271,6 +282,8 @@ async fn get_commit_details(
         message,
         author_name,
         author_email,
+        committer_name,
+        committer_email,
         timestamp: time.seconds(),
         date: datetime.format("%Y-%m-%d %H:%M:%S").to_string(),
         changes,
