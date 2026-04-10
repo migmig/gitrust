@@ -1,0 +1,12 @@
+.git
+.github
+.playwright-mcp
+
+backend/target
+frontend/node_modules
+frontend/dist
+
+backend/gitrust.db
+backend/repositories
+
+.DS_Store
