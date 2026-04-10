@@ -124,6 +124,8 @@ export interface CommitInfo {
   message: string;
   author_name: string;
   author_email: string;
+  committer_name: string;
+  committer_email: string;
   timestamp: number;
   date: string;
 }
@@ -135,6 +137,8 @@ export interface CommitDetail {
   message: string;
   author_name: string;
   author_email: string;
+  committer_name: string;
+  committer_email: string;
   timestamp: number;
   date: string;
   changes: Array<{

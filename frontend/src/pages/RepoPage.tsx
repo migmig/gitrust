@@ -417,7 +417,10 @@ export default function RepoPage({ user }: Props) {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
               <div style={{ display: 'flex', flexDirection: 'column' }}>
                 <strong>Commit {commitDetail.short_id}</strong>
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{commitDetail.author_name} &lt;{commitDetail.author_email}&gt; • {formatDate(commitDetail.date)}</span>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Modified by {commitDetail.committer_name} &lt;{commitDetail.committer_email}&gt; • {formatDate(commitDetail.date)}</span>
+                {(commitDetail.author_name !== commitDetail.committer_name || commitDetail.author_email !== commitDetail.committer_email) && (
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Author {commitDetail.author_name} &lt;{commitDetail.author_email}&gt;</span>
+                )}
               </div>
             </div>
             <div style={{ marginBottom: 8 }}>{commitDetail.message}</div>
