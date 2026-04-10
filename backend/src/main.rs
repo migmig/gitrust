@@ -7,7 +7,7 @@ use axum::Router;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use tower_http::cors::{CorsLayer, Any};
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 use std::net::SocketAddr;
 
 pub struct AppState {
@@ -46,12 +46,23 @@ async fn main() {
         .nest("/auth", routes::auth::router())
         .nest("/repos", routes::repos::router())
         .nest("/admin", routes::admin::router())
-        .nest("/git", routes::git::router())
-        .with_state(state.clone());
+        .nest("/git", routes::git::router());
 
     let app = Router::new()
+        .merge(routes::git_http::router())
         .nest("/api", api_routes)
-        .fallback_service(ServeDir::new("../frontend/dist").append_index_html_on_directories(true))
+        .nest_service("/assets", ServeDir::new("../frontend/dist/assets"))
+        .route_service("/favicon.svg", ServeFile::new("../frontend/dist/favicon.svg"))
+        .route_service("/icons.svg", ServeFile::new("../frontend/dist/icons.svg"))
+        .route_service("/", ServeFile::new("../frontend/dist/index.html"))
+        .route_service("/login", ServeFile::new("../frontend/dist/index.html"))
+        .route_service("/new", ServeFile::new("../frontend/dist/index.html"))
+        .route_service("/admin", ServeFile::new("../frontend/dist/index.html"))
+        .route_service("/:owner", ServeFile::new("../frontend/dist/index.html"))
+        .route_service("/:owner/:name", ServeFile::new("../frontend/dist/index.html"))
+        .route_service("/:owner/:name/*path", ServeFile::new("../frontend/dist/index.html"))
+        .fallback_service(ServeFile::new("../frontend/dist/index.html"))
+        .with_state(state.clone())
         .layer(cors);
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
