@@ -59,6 +59,9 @@ export const api = {
   getRepo: (owner: string, name: string) =>
     request<Repository>(`/repos/${owner}/${name}`),
 
+  getOwnerPage: (owner: string) =>
+    request<OwnerPageData>(`/repos/${owner}`),
+
   deleteRepo: (owner: string, name: string) =>
     request<string>(`/repos/${owner}/${name}`, { method: 'DELETE' }),
 
@@ -107,6 +110,14 @@ export interface User {
   created_at: string;
 }
 
+export interface PublicUser {
+  id: string;
+  username: string;
+  is_admin: boolean;
+  is_active: boolean;
+  created_at: string;
+}
+
 export interface Repository {
   id: string;
   name: string;
@@ -116,6 +127,11 @@ export interface Repository {
   is_private: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface OwnerPageData {
+  user: PublicUser;
+  repositories: Repository[];
 }
 
 export interface CommitInfo {

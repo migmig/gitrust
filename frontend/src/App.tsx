@@ -6,6 +6,7 @@ import DashboardPage from './pages/DashboardPage';
 import RepoPage from './pages/RepoPage';
 import AdminPage from './pages/AdminPage';
 import NewRepoPage from './pages/NewRepoPage';
+import UserPage from './pages/UserPage';
 
 function App() {
   const auth = useAuth();
@@ -30,6 +31,7 @@ function App() {
         <Route path="/admin" element={
           auth.user?.is_admin ? <AdminPage /> : <Navigate to="/" />
         } />
+        <Route path="/:owner" element={<UserPage currentUser={auth.user} />} />
         <Route path="/:owner/:name/*" element={<RepoPage user={auth.user} />} />
       </Routes>
     </>
